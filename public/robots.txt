@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /data/
+Disallow: /cart
+Disallow: /checkout
+Disallow: /account
+Disallow: /customer-login
+Disallow: /customer-logout
+Disallow: /register
+Disallow: /download
+Disallow: /order-complete
+Disallow: /order-cancelled
+Disallow: /search
+
+Sitemap: https://authorcolmbenedict.com/sitemap.php
