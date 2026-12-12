@@ -91,7 +91,7 @@ layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch 
       </div>
       <div class="trailer-box reveal">
         <div class="ratio ratio-16x9 bg-black">
-          <video controls playsinline preload="none" poster="assets/images/book-trailer-cover.jpg" aria-label="Official book trailer for Life as a Self Employed Spy: A Children’s War">
+          <video controls playsinline preload="none" poster="assets/images/book-trailer-cover.jpg" onended="this.load()" aria-label="Official book trailer for Life as a Self Employed Spy: A Children’s War">
             <source src="assets/video/book-trailer.mp4" type="video/mp4">
             Your browser cannot play this video.
           </video>

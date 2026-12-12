@@ -43,7 +43,7 @@ layout_start(['title' => 'About Colm Benedict Author and Memoirist', 'desc' => '
       <h2 class="title text-center mb-4 reveal" id="author-video-title">Personal Recollections</h2>
       <div class="trailer-box reveal">
         <div class="trailer-video">
-          <video controls playsinline preload="none" poster="assets/images/trailer-thumbnail.jpg" aria-label="Personal recollections clip: Northern Ireland and political turning points">
+          <video controls playsinline preload="none" poster="assets/images/trailer-thumbnail.jpg" onended="this.load()" aria-label="Personal recollections clip: Northern Ireland and political turning points">
             <source src="assets/video/tony-blair-clip.mp4" type="video/mp4">
             Your browser cannot play this video.
           </video>
