@@ -61,7 +61,7 @@ if [[ -z $previous ]]; then
     git cat-file -e "$revision:app/contact.php"
     printf '%s\0' app/author-mail.php app/bootstrap.php app/contact.php app/layout.php \
         public/admin/_layout.php public/admin/messages.php public/admin/settings.php \
-        public/contact.php public/index.php > paths
+        public/assets/js/contact.js public/contact.php public/index.php > paths
 else
     git diff --no-renames --diff-filter=AMT --name-only -z "$previous" "$revision" -- app public > paths
 fi

@@ -32,6 +32,23 @@ function handle_contact_form(string $page): array {
         return $form;
     }
 
+    $form = submit_contact_form($page, $form);
+    if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        if ($form['error'] !== '') http_response_code(422);
+        echo json_encode(contact_feedback($form) + ['csrf' => csrf_token()]);
+        exit;
+    }
+
+    // Keep the normal POST/redirect flow for browsers without JavaScript.
+    if ($form['error'] !== '') return $form;
+    $_SESSION['contact_result'][$page] = $form['sent'];
+    header('Location: ' . $form['action'], true, 303);
+    exit;
+}
+
+function submit_contact_form(string $page, array $form): array {
     foreach (CONTACT_LIMITS as $field => $limit) {
         $raw = $_POST[$field] ?? '';
         $value = is_string($raw) ? trim($raw) : '';
@@ -72,29 +89,42 @@ function handle_contact_form(string $page): array {
         $sent = send_contact_notification((int) $db->lastInsertId());
         $_SESSION['last_contact'] = ['key' => $key, 'time' => time(), 'sent' => $sent];
     }
-    $_SESSION['contact_result'][$page] = $sent;
-    header('Location: ' . $form['action'], true, 303);
-    exit;
+    $form['sent'] = $sent;
+    return $form;
+}
+
+function contact_feedback(array $form): array {
+    if ($form['error'] !== '') return ['type' => 'danger', 'message' => $form['error']];
+    return match ($form['sent']) {
+        true => ['type' => 'success', 'message' => 'Thank you. Your message has been sent.'],
+        false => ['type' => 'warning', 'message' => 'Your message was saved for Colm to read, but the email notification failed. You don’t need to send it again.'],
+        default => ['type' => '', 'message' => ''],
+    };
 }
 
 function render_contact_form(array $form): void {
     $v = $form['values'];
+    $feedback = contact_feedback($form);
     ?>
     <form id="contactForm" method="post" action="<?= h($form['action']) ?>" aria-label="Send a message">
       <?= csrf_field() ?>
       <input type="text" name="website" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
-      <?php if ($form['error'] !== ''): ?>
-        <p class="alert alert-danger" role="alert"><?= h($form['error']) ?></p>
-      <?php elseif ($form['sent'] === true): ?>
-        <p class="alert alert-success" role="status">Thank you. Your message has been sent.</p>
-      <?php elseif ($form['sent'] === false): ?>
-        <p class="alert alert-warning" role="status">Your message was saved for Colm to read, but the email notification failed. You don’t need to send it again.</p>
-      <?php endif; ?>
+      <div id="contactFeedback" class="mx-auto" style="width: min(30rem, 100% - 2rem)" role="status" aria-atomic="true">
+        <div class="alert<?= $feedback['type'] ? ' alert-' . h($feedback['type']) : '' ?>" <?= $feedback['type'] ? '' : 'hidden' ?>>
+          <i class="bi me-1" aria-hidden="true"></i>
+          <span><?= h($feedback['message']) ?></span>
+          <button type="button" class="btn-close" aria-label="Dismiss message" hidden></button>
+        </div>
+      </div>
       <input class="form-control" name="name" type="text" placeholder="Name" aria-label="Name" autocomplete="name" maxlength="<?= CONTACT_LIMITS['name'] ?>" value="<?= h($v['name'] ?? '') ?>" required>
       <input class="form-control" name="email" type="email" placeholder="Email Address" aria-label="Email Address" autocomplete="email" maxlength="<?= CONTACT_LIMITS['email'] ?>" value="<?= h($v['email'] ?? '') ?>" required>
       <input class="form-control" name="subject" type="text" placeholder="Subject" aria-label="Subject" maxlength="<?= CONTACT_LIMITS['subject'] ?>" value="<?= h($v['subject'] ?? '') ?>" required>
       <textarea class="form-control" name="message" placeholder="Message" aria-label="Message" maxlength="<?= CONTACT_LIMITS['message'] ?>" required><?= h($v['message'] ?? '') ?></textarea>
-      <button class="btn btn-send" type="submit">Send Message <i class="bi bi-arrow-right ms-1"></i></button>
+      <button class="btn btn-send" type="submit">
+        <span>Send Message <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></span>
+        <span hidden>Sending… <span class="spinner-border spinner-border-sm ms-1" aria-hidden="true"></span></span>
+      </button>
     </form>
+    <script src="assets/js/contact.js" defer></script>
     <?php
 }
