@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('Email (SMTP) settings saved. Send a test email to check them.'); redirect('settings.php');
     }
     if (($_POST['section'] ?? '') === 'smtp_test') {
-        $to = setting('notify_email') ?: cfg('mail_from');
+        $to = notification_email();
         $ok = send_mail((string) $to, 'Test email from your website', "This is a test email from your website.\n\nIf you can read this, email sending is working.\n\nColm Benedict");
         flash($ok ? 'Test email sent to ' . $to . '. Check the inbox (and spam folder).' : 'Test email could not be sent. The reason is shown below the form.', $ok ? 'ok' : 'err');
         redirect('settings.php');
@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $uk = (float) str_replace(',', '', (string) ($_POST['shipping_uk'] ?? '0'));
     $intl = (float) str_replace(',', '', (string) ($_POST['shipping_intl'] ?? '0'));
     $email = trim((string) ($_POST['notify_email'] ?? ''));
-    if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) { flash('That notification email is not valid.', 'err'); redirect('settings.php'); }
+    if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) { flash('Enter a valid email for orders and contact messages.', 'err'); redirect('settings.php'); }
     set_setting('shipping_uk', (string) (int) round($uk * 100));
     set_setting('shipping_intl', (string) (int) round($intl * 100));
     set_setting('notify_email', $email);
@@ -47,14 +47,15 @@ $modeNow = setting('wp_mode', '') ?: ($isLive ? 'live' : 'test');
       <?= csrf_field() ?>
       <div class="mb-3"><label class="form-label">Shipping, UK ($)</label><input class="form-control" name="shipping_uk" inputmode="decimal" value="<?= number_format((int) setting('shipping_uk', '399') / 100, 2, '.', '') ?>"></div>
       <div class="mb-3"><label class="form-label">Shipping, rest of the world ($)</label><input class="form-control" name="shipping_intl" inputmode="decimal" value="<?= number_format((int) setting('shipping_intl', '899') / 100, 2, '.', '') ?>"></div>
-      <div class="mb-3"><label class="form-label">Email for new orders and messages</label><input class="form-control" type="email" name="notify_email" value="<?= h(setting('notify_email')) ?>" placeholder="you@example.com"></div>
+      <div class="mb-3"><label class="form-label" for="notify_email">Email for new orders and messages</label><input class="form-control" type="email" id="notify_email" name="notify_email" value="<?= h(notification_email()) ?>" required>
+        <div class="form-text">Both the Home and Contact forms send messages here. Replies go to the visitor.</div></div>
       <button class="btn btn-brand">Save shipping and email</button>
     </form>
   </div></div>
 
   <div class="col-12"><div class="card-box">
-    <h2 class="h5 mb-3"><i class="bi bi-envelope-at me-1"></i> Email sending (SMTP)</h2>
-    <p class="small text-muted">Order emails, download links and new-order alerts are sent through this mail server. Use your cPanel mailbox <strong>info@authorcolmbenedict.com</strong>. Leave the host blank to use the server's default mail function instead.</p>
+    <h2 class="h5 mb-3" id="email"><i class="bi bi-envelope-at me-1"></i> Email sending (SMTP)</h2>
+    <p class="small text-muted">Contact messages, order emails and password reset codes are sent from <strong><?= h(cfg('mail_from')) ?></strong>. Use the outgoing server details for this mailbox in cPanel. Leave the host blank to use the hosting server’s default mail service.</p>
     <form method="post" action="settings.php" autocomplete="off" class="row g-3">
       <?= csrf_field() ?><input type="hidden" name="section" value="smtp">
       <div class="col-md-5"><label class="form-label">Mail server (host)</label><input class="form-control" name="smtp_host" value="<?= h(setting('smtp_host')) ?>" placeholder="mail.authorcolmbenedict.com"></div>
@@ -74,7 +75,7 @@ $modeNow = setting('wp_mode', '') ?: ($isLive ? 'live' : 'test');
     <form method="post" action="settings.php" class="mt-3">
       <?= csrf_field() ?><input type="hidden" name="section" value="smtp_test">
       <button class="btn btn-outline-primary btn-sm">Send test email</button>
-      <span class="small text-muted ms-2">Sent to: <?= h(setting('notify_email') ?: cfg('mail_from')) ?></span>
+      <span class="small text-muted ms-2">Test recipient: <?= h(notification_email()) ?></span>
     </form>
     <?php if (setting('smtp_last_error') !== ''): ?>
       <div class="alert alert-danger mt-3 mb-0 small"><strong>Last email error:</strong> <?= h(setting('smtp_last_error')) ?></div>

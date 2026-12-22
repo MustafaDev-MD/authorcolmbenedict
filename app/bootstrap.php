@@ -49,7 +49,14 @@ CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, reference TEXT UNIQUE
     address TEXT, city TEXT, postcode TEXT, country TEXT, items TEXT, subtotal INTEGER, shipping INTEGER, total INTEGER, payment_url TEXT, note TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, name TEXT, email TEXT, subject TEXT, message TEXT, is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+    session_version INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS customer_password_resets (id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS customer_password_resets_customer ON customer_password_resets (customer_id);
+CREATE INDEX IF NOT EXISTS customer_password_resets_expiry ON customer_password_resets (expires_at);
+CREATE TABLE IF NOT EXISTS password_reset_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL, next_request_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS password_reset_limits_expiry ON password_reset_limits (expires_at);
 SQL);
     add_column($pdo, 'products', 'file', 'TEXT');
     add_column($pdo, 'orders', 'download_token', 'TEXT');
@@ -57,6 +64,7 @@ SQL);
     add_column($pdo, 'orders', 'download_expires_at', 'TEXT');
     add_column($pdo, 'orders', 'download_count', 'INTEGER NOT NULL DEFAULT 0');
     add_column($pdo, 'orders', 'customer_id', 'INTEGER');
+    add_column($pdo, 'customers', 'session_version', 'INTEGER NOT NULL DEFAULT 0');
     // One-time: paid orders from before the 24-hour rule get a 24-hour window from now.
     if (!$pdo->query("SELECT value FROM settings WHERE key = 'download_rules_done'")->fetchColumn()) {
         $pdo->exec("UPDATE orders SET download_expires_at = '" . date('Y-m-d H:i:s', time() + 86400) . "' WHERE status = 'paid' AND download_expires_at IS NULL");
@@ -64,7 +72,7 @@ SQL);
     }
     // One-time: contact email for new orders and messages.
     if (!$pdo->query("SELECT value FROM settings WHERE key = 'contact_email_done'")->fetchColumn()) {
-        $pdo->prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)")->execute(['notify_email', 'info@authorcolmbenedict.com']);
+        $pdo->prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)")->execute(['notify_email', 'info@authorcolmbenedict.com']);
         $pdo->prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)")->execute(['contact_email_done', '1']);
     }
     $seed = require ROOT . '/app/seed.php';
@@ -137,14 +145,23 @@ function flash(?string $msg = null, string $type = 'ok'): ?array {
 }
 
 function is_admin(): bool { return !empty($_SESSION['admin_id']); }
-function is_customer(): bool { return !empty($_SESSION['customer_id']); }
+function is_customer(): bool { return current_customer() !== null; }
 function current_customer(): ?array {
-    if (!is_customer()) return null;
-    $st = db()->prepare('SELECT id, name, email FROM customers WHERE id = ?');
+    if (empty($_SESSION['customer_id'])) return null;
+    $st = db()->prepare('SELECT id, name, email, session_version FROM customers WHERE id = ?');
     $st->execute([(int) $_SESSION['customer_id']]);
     $customer = $st->fetch();
-    if (!$customer) unset($_SESSION['customer_id']);
-    return $customer ?: null;
+    if (!$customer || (int) $customer['session_version'] !== (int) ($_SESSION['customer_session_version'] ?? 0)) {
+        unset($_SESSION['customer_id'], $_SESSION['customer_session_version']);
+        return null;
+    }
+    return $customer;
+}
+function sign_in_customer(int $id, int $version = 0): void {
+    session_regenerate_id(true);
+    $_SESSION['customer_id'] = $id;
+    $_SESSION['customer_session_version'] = $version;
+    unset($_SESSION['cust_login_fails'], $_SESSION['customer_password_reset']);
 }
 function create_customer(string $name, string $email, string $password): ?int {
     $db = db();
@@ -161,7 +178,13 @@ function slugify(string $s): string {
 
 function add_column(PDO $pdo, string $table, string $column, string $type): void {
     foreach ($pdo->query("PRAGMA table_info($table)") as $c) if ($c['name'] === $column) return;
-    $pdo->exec("ALTER TABLE $table ADD COLUMN $column $type");
+    try {
+        $pdo->exec("ALTER TABLE $table ADD COLUMN $column $type");
+    } catch (PDOException $e) {
+        // A concurrent request may have completed the same migration.
+        foreach ($pdo->query("PRAGMA table_info($table)") as $c) if ($c['name'] === $column) return;
+        throw $e;
+    }
 }
 
 // eBook files are stored in data/downloads, which the web server cannot read. Only download.php serves them.
@@ -195,8 +218,9 @@ function mark_order_paid(string $reference, string $source): bool {
     $o = $st->fetch();
     if (!$o || $o['status'] === 'paid') return false;
     $note = trim(($o['note'] ? $o['note'] . ' | ' : '') . $source . ' at ' . now());
-    $db->prepare("UPDATE orders SET status = 'paid', note = ?, paid_at = ?, download_expires_at = ?, download_count = 0 WHERE id = ?")
-       ->execute([$note, now(), download_expiry(), $o['id']]);
+    $paid = $db->prepare("UPDATE orders SET status = 'paid', note = ?, paid_at = ?, download_expires_at = ?, download_count = 0 WHERE id = ? AND status <> 'paid'");
+    $paid->execute([$note, now(), download_expiry(), $o['id']]);
+    if ($paid->rowCount() !== 1) return false;
     send_mail($o['customer_email'], 'Your eBook is ready: ' . $reference, download_email_body($o['customer_name'], $reference, $o['download_token']));
     notify('Payment received ' . $reference, "Order $reference is paid ($source).\n" . money((int) $o['total']) . " from " . $o['customer_name'] . "\nThe eBook link was emailed to the customer.");
     return true;
@@ -217,14 +241,33 @@ function download_email_body(string $name, string $ref, string $token): string {
         . "If the link has expired or the download failed, use the contact form on the website and we will send you a new one.\n\nColm Benedict";
 }
 
-function send_mail(string $to, string $subject, string $body): bool {
-    $from = (string) cfg('mail_from');
-    if (setting('smtp_host') !== '') return smtp_send($to, $subject, $body, $from);
-    return @mail($to, $subject, $body, 'From: ' . $from . "\r\nContent-Type: text/plain; charset=UTF-8");
+function send_mail(string $to, string $subject, string $body, ?string $replyTo = null): bool {
+    $from = trim((string) cfg('mail_from'));
+    if (!filter_var($from, FILTER_VALIDATE_EMAIL) || !filter_var($to, FILTER_VALIDATE_EMAIL)
+        || ($replyTo !== null && !filter_var($replyTo, FILTER_VALIDATE_EMAIL))
+        || preg_match('/[\r\n\x00]/', $subject)) {
+        set_setting('smtp_last_error', 'Invalid email address or subject (' . now() . ')');
+        return false;
+    }
+    $subject = function_exists('mb_encode_mimeheader')
+        ? mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n", 9)
+        : '=?UTF-8?B?' . base64_encode($subject) . '?=';
+    $headers = [
+        'From' => 'Colm Benedict <' . $from . '>',
+        'MIME-Version' => '1.0',
+        'Content-Type' => 'text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding' => 'quoted-printable',
+    ];
+    if ($replyTo !== null) $headers['Reply-To'] = $replyTo;
+    $body = quoted_printable_encode(str_replace(["\r\n", "\r", "\n"], ["\n", "\n", "\r\n"], $body));
+    if (setting('smtp_host') !== '') return smtp_send($to, $subject, $body, $from, $headers);
+    $sent = function_exists('mail') && @mail($to, $subject, $body, $headers);
+    set_setting('smtp_last_error', $sent ? '' : 'Server mail failed. Configure SMTP below or check the hosting mail service (' . now() . ')');
+    return $sent;
 }
 
 // Sends one plain-text email through the SMTP server set in Settings. Returns true when the server accepts it.
-function smtp_send(string $to, string $subject, string $body, string $from): bool {
+function smtp_send(string $to, string $subject, string $body, string $from, array $headers): bool {
     $host = trim((string) setting('smtp_host'));
     $port = (int) (setting('smtp_port', '') ?: 587);
     $secure = in_array(setting('smtp_secure', 'tls'), ['ssl', 'tls', 'none'], true) ? setting('smtp_secure', 'tls') : 'tls';
@@ -252,7 +295,7 @@ function smtp_send(string $to, string $subject, string $body, string $from): boo
     if (!$ok($resp, [250])) { fclose($sock); return $fail('EHLO refused: ' . trim($resp)); }
     if ($secure === 'tls') {
         $send('STARTTLS'); $resp = $read();
-        if (!$ok($resp, [220]) || !stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) { fclose($sock); return $fail('STARTTLS failed: ' . trim($resp)); }
+        if (!$ok($resp, [220]) || !@stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) { fclose($sock); return $fail('STARTTLS failed: ' . trim($resp)); }
         $send('EHLO ' . $ourHost); $resp = $read();
         if (!$ok($resp, [250])) { fclose($sock); return $fail('EHLO after TLS refused: ' . trim($resp)); }
     }
@@ -260,6 +303,7 @@ function smtp_send(string $to, string $subject, string $body, string $from): boo
         $send('AUTH LOGIN'); $resp = $read();
         if (!$ok($resp, [334])) { fclose($sock); return $fail('AUTH not accepted: ' . trim($resp)); }
         $send(base64_encode($user)); $resp = $read();
+        if (!$ok($resp, [334])) { fclose($sock); return $fail('SMTP username rejected. Check the mailbox settings.'); }
         $send(base64_encode($pass)); $resp = $read();
         if (!$ok($resp, [235])) { fclose($sock); return $fail('Login failed. Check the username and password: ' . trim($resp)); }
     }
@@ -270,19 +314,13 @@ function smtp_send(string $to, string $subject, string $body, string $from): boo
     $send('DATA'); $resp = $read();
     if (!$ok($resp, [354])) { fclose($sock); return $fail('DATA refused: ' . trim($resp)); }
 
-    $encSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
-    $msgId = '<' . bin2hex(random_bytes(12)) . '@' . $ourHost . '>';
-    $text = str_replace(["\r\n", "\r"], "\n", $body);
-    $lines = array_map(fn($l) => str_starts_with($l, '.') ? '.' . $l : $l, explode("\n", $text));
-    $message = 'Date: ' . date('r') . "\r\n"
-        . 'From: Colm Benedict <' . $from . ">\r\n"
-        . 'To: ' . $to . "\r\n"
-        . 'Subject: ' . $encSubject . "\r\n"
-        . 'Message-ID: ' . $msgId . "\r\n"
-        . "MIME-Version: 1.0\r\n"
-        . "Content-Type: text/plain; charset=UTF-8\r\n"
-        . "Content-Transfer-Encoding: 8bit\r\n\r\n"
-        . implode("\r\n", $lines) . "\r\n.";
+    $headers['Date'] = date('r');
+    $headers['To'] = $to;
+    $headers['Subject'] = $subject;
+    $headers['Message-ID'] = '<' . bin2hex(random_bytes(12)) . '@' . $ourHost . '>';
+    $message = '';
+    foreach ($headers as $key => $value) $message .= $key . ': ' . $value . "\r\n";
+    $message .= "\r\n" . preg_replace('/^\./m', '..', $body) . "\r\n.";
     $send($message); $resp = $read();
     if (!$ok($resp, [250])) { fclose($sock); return $fail('Message rejected: ' . trim($resp)); }
     $send('QUIT'); $read();
@@ -305,10 +343,12 @@ function upload_image(string $field, ?string $old = null): ?string {
     return 'uploads/' . $name;
 }
 
-function notify(string $subject, string $body): void {
-    $to = setting('notify_email');
-    if ($to === '') return;
-    send_mail($to, $subject, $body);
+function notification_email(): string {
+    return trim(setting('notify_email')) ?: (string) cfg('mail_from');
+}
+
+function notify(string $subject, string $body, ?string $replyTo = null): bool {
+    return send_mail(notification_email(), $subject, $body, $replyTo);
 }
 
 function shop_data(): array {

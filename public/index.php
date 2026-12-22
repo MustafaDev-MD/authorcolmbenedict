@@ -1,6 +1,10 @@
 <?php
 require __DIR__ . '/../app/bootstrap.php';
 require __DIR__ . '/../app/layout.php';
+require __DIR__ . '/../app/contact.php';
+$contact = handle_contact_form('./');
+$amazonHardcoverUrl = 'https://www.amazon.com/dp/B0HVRH44MD';
+$amazonPaperbackUrl = 'https://www.amazon.com/dp/B0HVTQDSF4';
 layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch the book trailer and explore Life as a Self Employed Spy: A Children\'s War by Colm Benedict, a candid memoir of Northern Ireland and personal turning points.', 'active' => 'index.php']);
 ?>
   <!-- HERO -->
@@ -53,9 +57,10 @@ layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch 
             </div>
           </div>
           <div class="tags mt-4"><span>Memoir</span><span>14 Chapters</span><span>Northern Ireland</span></div>
-          <div class="order-row">
-            <!-- Put your real buy links in these href values -->
+          <div class="order-row flex-wrap">
             <a class="btn btn-book" href="shop.php">Order Now <i class="bi bi-arrow-right ms-1"></i></a>
+            <a class="btn btn-outline-blue" href="<?= h($amazonHardcoverUrl) ?>" target="_blank" rel="nofollow noopener"><i class="bi bi-amazon me-1" aria-hidden="true"></i> Hardcover on Amazon</a>
+            <a class="btn btn-outline-blue" href="<?= h($amazonPaperbackUrl) ?>" target="_blank" rel="nofollow noopener"><i class="bi bi-amazon me-1" aria-hidden="true"></i> Paperback on Amazon</a>
           </div>
         </div>
       </div>
@@ -65,13 +70,13 @@ layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch 
       <div class="store-slider" aria-label="Where to buy the book">
     <div class="store-track">
       <div class="store-group">
-        <a class="store" href="#"><i class="bi bi-amazon"></i> amazon</a>
+        <a class="store" href="<?= h($amazonHardcoverUrl) ?>" target="_blank" rel="nofollow noopener" aria-label="Buy the hardcover on Amazon"><i class="bi bi-amazon" aria-hidden="true"></i> amazon</a>
         <a class="store" href="#">Barnes &amp; Noble</a>
         <a class="store" href="#">audible</a>
         <a class="store" href="#"><i class="bi bi-apple"></i> Apple Books</a>
       </div>
       <div class="store-group" aria-hidden="true">
-        <a class="store" href="#"><i class="bi bi-amazon"></i> amazon</a>
+        <a class="store" href="<?= h($amazonHardcoverUrl) ?>" target="_blank" rel="nofollow noopener" tabindex="-1"><i class="bi bi-amazon" aria-hidden="true"></i> amazon</a>
         <a class="store" href="#">Barnes &amp; Noble</a>
         <a class="store" href="#">audible</a>
         <a class="store" href="#"><i class="bi bi-apple"></i> Apple Books</a>
@@ -138,6 +143,7 @@ layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch 
           <p>For as long as I can remember, I have been drawn to questions that do not come with easy answers, including how things work, why people react the way they do, and what sits beneath everyday reality. Growing up in Northern Ireland, curiosity showed up early in my life, even when school, spelling, and ordinary routines felt like an uphill battle.</p>
           <div class="signature">Colm Benedict</div>
           <a class="btn btn-outline-box" href="about.php">Full Biography <i class="bi bi-arrow-right ms-1"></i></a>
+          <p class="mt-4 mb-0">I also share my research and music on <a class="fw-semibold" href="https://white-house-rap.com/">White House Rap <i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i></a>.</p>
         </div>
       </div>
     </div>
@@ -158,14 +164,7 @@ layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch 
         <div class="contact-right">
           <h3>SEND A MESSAGE</h3>
           <p class="mb-4">I’d love to hear from you.</p>
-          <form id="contactForm" novalidate>
-            <input class="form-control" name="name" type="text" placeholder="Name" aria-label="Name" required>
-            <input class="form-control" name="email" type="email" placeholder="Email Address" aria-label="Email Address" required>
-            <input class="form-control" name="subject" type="text" placeholder="Subject" aria-label="Subject" required>
-            <textarea class="form-control" name="message" placeholder="Message" aria-label="Message" required></textarea>
-            <button class="btn btn-send" type="submit">Send Message <i class="bi bi-arrow-right ms-1"></i></button>
-            <p id="formNote" class="small mt-2 mb-0" role="status"></p>
-          </form>
+          <?php render_contact_form($contact); ?>
         </div>
       </div>
     </div>

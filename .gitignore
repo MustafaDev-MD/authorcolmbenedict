@@ -1,0 +1,9 @@
+/data/*
+!/data/.htaccess
+/public/uploads/
+/.env
+/.env.*
+/app/config.php
+/colm-deploy/
+/colm-form-*/
+*.log

@@ -1,8 +1,9 @@
 <?php
 require __DIR__ . '/../../app/bootstrap.php';
+// Admin pages handle form submissions before they render the header.
+require_admin();
 
 function admin_start(string $title, string $active): void {
-    require_admin();
     $links = [
         'index.php' => ['Dashboard', 'bi-speedometer2'], 'orders.php' => ['Orders', 'bi-bag-check'],
         'products.php' => ['Products', 'bi-book'], 'customers.php' => ['Customers', 'bi-people'],

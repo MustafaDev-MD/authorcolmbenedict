@@ -6,7 +6,7 @@ function seo_tags(): string {
     $base = rtrim((string) cfg('site_url'), '/');
     $slug = basename((string) ($_SERVER['SCRIPT_NAME'] ?? 'index.php'), '.php');
     // Pages that should not appear in Google results.
-    $noindex = in_array($slug, ['cart', 'checkout', 'account', 'customer-login', 'customer-logout', 'register', 'order-complete', 'order-cancelled', 'download', 'search', '404'], true);
+    $noindex = in_array($slug, ['cart', 'checkout', 'account', 'customer-login', 'customer-logout', 'register', 'forgot-password', 'order-complete', 'order-cancelled', 'download', 'search', '404'], true);
     $path = $slug === 'index' ? '/' : '/' . $slug . '.php';
     if ($slug === 'product' && isset($_GET['id'])) $path .= '?id=' . (int) $_GET['id'];
     $out = '  <meta name="robots" content="' . ($noindex ? 'noindex, nofollow' : 'index, follow') . '">' . "\n";
@@ -33,7 +33,7 @@ function clean_url(string $href): string {
 
 function nav_items(string $active): string {
     $items = [['index.php', 'Home'], ['about.php', 'About the Author'], ['book.php', 'About the Book'],
-              ['shop.php', 'Shop'], ['account.php', 'My account'], ['contact.php', 'Contact']];
+              ['shop.php', 'Shop'], ['contact.php', 'Contact']];
     $out = '';
     foreach ($items as [$href, $label]) {
         $on = $href === $active;
@@ -86,12 +86,22 @@ function layout_start(array $m): void {
 <?php
 }
 
-function layout_end(): void {
+function render_social_links(): string {
     $social = '';
-    foreach ([['instagram', 'Instagram'], ['twitter-x', 'X'], ['book', 'Goodreads'], ['facebook', 'Facebook']] as [$i, $n]) {
-        $social .= '<a class="circle" href="#" aria-label="' . $n . '"><i class="bi bi-' . $i . '"></i></a>';
+    $profiles = [
+        ['instagram', 'Instagram', 'https://www.instagram.com/colmbenedict/'],
+        ['youtube', 'YouTube', 'https://www.youtube.com/channel/UC--Hyxq6vWkKvXxD4lMypMw'],
+        ['facebook', 'Facebook', 'https://www.facebook.com/profile.php?id=61597485361293'],
+    ];
+
+    foreach ($profiles as [$icon, $label, $url]) {
+        $social .= '<a class="circle" href="' . h($url) . '" aria-label="' . h($label) . '"><i class="bi bi-' . h($icon) . '" aria-hidden="true"></i></a>';
     }
-    ?>
+
+    return $social;
+}
+
+function layout_end(): void { ?>
   </main>
   <footer class="site-footer">
     <div class="container">
@@ -101,7 +111,7 @@ function layout_end(): void {
           <li><a href="./">Home</a></li><li><a href="about.php">About</a></li><li><a href="book.php">The Book</a></li>
           <li><a href="shop.php">Shop</a></li><li><a href="contact.php">Contact</a></li>
         </ul>
-        <div class="footer-social d-flex gap-2"><?= $social ?></div>
+        <div class="footer-social d-flex gap-2"><?= render_social_links() ?></div>
       </div>
       <div class="footer-bottom d-flex flex-column flex-md-row justify-content-between gap-2 text-center">
         <span>&copy; <?= date('Y') ?> Colm Benedict. All Rights Reserved.</span>
@@ -132,7 +142,7 @@ function layout_end(): void {
 
   <script src="assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script>window.SHOP = { currency: '<?= h(cfg('currency')) ?>', symbol: '<?= h(cfg('currency_symbol')) ?>', products: <?= json_encode(shop_data(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>, shipping: { uk: <?= (int) setting('shipping_uk', '399') ?>, international: <?= (int) setting('shipping_intl', '899') ?> } };</script>
-  <script src="assets/js/cart.js?v=5"></script>
+  <script src="assets/js/cart.js?v=6"></script>
   <script src="assets/js/script.js"></script>
 </body>
 </html>
