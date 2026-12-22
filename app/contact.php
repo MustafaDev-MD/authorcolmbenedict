@@ -81,7 +81,7 @@ function handle_contact_form(string $page): array {
 function render_contact_form(array $form): void {
     $v = $form['values'];
     ?>
-    <form id="contactForm" method="post" action="<?= h($form['action']) ?>">
+    <form id="contactForm" method="post" action="<?= h($form['action']) ?>" aria-label="Send a message">
       <?= csrf_field() ?>
       <input type="text" name="website" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
       <?php if ($form['error'] !== ''): ?>

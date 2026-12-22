@@ -33,7 +33,21 @@ export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes 
 export GIT_DIR="$state/code.git"
 if [[ ! -d $GIT_DIR ]]; then git init --bare --quiet "$GIT_DIR"; fi
 remote=git@github.com:MustafaDev-MD/authorcolmbenedict.git
-git fetch -q --no-tags --depth=1 "$remote" +refs/heads/main:refs/heads/main
+ref=+refs/heads/main:refs/heads/main
+# While the deploy key awaits GitHub verification, the public repository
+# can supply main over HTTPS. Stop using that route after
+# the first successful SSH pull, including if the key is later revoked.
+if git fetch -q --no-tags --depth=1 "$remote" "$ref" 2>ssh.log; then
+    touch ssh-ready
+    echo 'Source: GitHub SSH'
+elif [[ ! -e ssh-ready ]] && grep -q 'Permission denied (publickey)' ssh.log; then
+    echo 'Source: public GitHub HTTPS while awaiting initial key approval'
+    git -c http.followRedirects=false -c credential.helper= fetch -q --no-tags --depth=1 \
+        https://github.com/MustafaDev-MD/authorcolmbenedict.git "$ref"
+else
+    cat ssh.log >&2
+    exit 1
+fi
 revision=$(git rev-parse --verify refs/heads/main)
 echo "GitHub main $revision"
 previous=''
