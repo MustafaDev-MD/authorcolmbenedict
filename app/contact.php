@@ -10,13 +10,12 @@ function send_contact_notification(int $id): bool {
     $claim->execute([$id]);
     if ($claim->rowCount() !== 1) return false;
 
-    $st = $db->prepare('SELECT name, email, subject, message FROM messages WHERE id = ?');
+    $st = $db->prepare('SELECT id, name, email, subject, message, created_at FROM messages WHERE id = ?');
     $st->execute([$id]);
     $m = $st->fetch();
     if (!$m) return false;
-    $body = "From: {$m['name']} <{$m['email']}>\nSubject: {$m['subject']}\n\n{$m['message']}";
     try {
-        $sent = notify('New website message: ' . $m['subject'], $body, $m['email']);
+        $sent = notify('New website message: ' . $m['subject'], contact_email($m), $m['email']);
     } catch (Throwable $e) {
         error_log("Contact notification failed for message $id: " . get_class($e));
         $sent = false;

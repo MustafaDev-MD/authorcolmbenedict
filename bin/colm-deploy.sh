@@ -59,7 +59,7 @@ if [[ $previous == "$revision" ]]; then echo 'Up to date'; exit 0; fi
 [[ -f "$HOME/app/config.php" && -f "$HOME/public_html/index.php" && -s "$HOME/data/site.sqlite" ]]
 if [[ -z $previous ]]; then
     git cat-file -e "$revision:app/contact.php"
-    printf '%s\0' app/bootstrap.php app/contact.php app/layout.php \
+    printf '%s\0' app/author-mail.php app/bootstrap.php app/contact.php app/layout.php \
         public/admin/_layout.php public/admin/messages.php public/admin/settings.php \
         public/contact.php public/index.php > paths
 else

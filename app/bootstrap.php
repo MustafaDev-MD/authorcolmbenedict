@@ -4,6 +4,7 @@ declare(strict_types=1);
 if (!defined('ROOT')) define('ROOT', dirname(__DIR__));
 date_default_timezone_set('Asia/Karachi');
 $CONFIG = require ROOT . '/app/config.php';
+require_once ROOT . '/app/author-mail.php';
 
 if (PHP_SAPI !== 'cli') {
     ini_set('session.use_strict_mode', '1');
@@ -233,15 +234,7 @@ function download_link(string $token): string {
 // The eBook link works once, and only for 24 hours after payment is confirmed.
 function download_expiry(): string { return date('Y-m-d H:i:s', time() + 86400); }
 
-function download_email_body(string $name, string $ref, string $token): string {
-    return "Hello $name,\n\nThank you for your order $ref. Your payment has been confirmed.\n\n"
-        . "Download your eBook here:\n" . download_link($token) . "\n\n"
-        . "Important: this link works for 24 hours from the time your payment was confirmed, and it can be used once. "
-        . "Please save the file to your device when you download it.\n\n"
-        . "If the link has expired or the download failed, use the contact form on the website and we will send you a new one.\n\nColm Benedict";
-}
-
-function send_mail(string $to, string $subject, string $body, ?string $replyTo = null): bool {
+function send_mail(string $to, string $subject, string|AuthorEmail $body, ?string $replyTo = null): bool {
     $from = trim((string) cfg('mail_from'));
     if (!filter_var($from, FILTER_VALIDATE_EMAIL) || !filter_var($to, FILTER_VALIDATE_EMAIL)
         || ($replyTo !== null && !filter_var($replyTo, FILTER_VALIDATE_EMAIL))
@@ -249,24 +242,25 @@ function send_mail(string $to, string $subject, string $body, ?string $replyTo =
         set_setting('smtp_last_error', 'Invalid email address or subject (' . now() . ')');
         return false;
     }
+    $email = is_string($body) ? notice_email($subject, $body) : $body;
+    $boundary = '=_colm_' . bin2hex(random_bytes(16));
     $subject = function_exists('mb_encode_mimeheader')
         ? mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n", 9)
         : '=?UTF-8?B?' . base64_encode($subject) . '?=';
     $headers = [
         'From' => 'Colm Benedict <' . $from . '>',
         'MIME-Version' => '1.0',
-        'Content-Type' => 'text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding' => 'quoted-printable',
+        'Content-Type' => 'multipart/alternative; boundary="' . $boundary . '"',
     ];
     if ($replyTo !== null) $headers['Reply-To'] = $replyTo;
-    $body = quoted_printable_encode(str_replace(["\r\n", "\r", "\n"], ["\n", "\n", "\r\n"], $body));
+    $body = $email->multipart($boundary);
     if (setting('smtp_host') !== '') return smtp_send($to, $subject, $body, $from, $headers);
     $sent = function_exists('mail') && @mail($to, $subject, $body, $headers);
     set_setting('smtp_last_error', $sent ? '' : 'Server mail failed. Configure SMTP below or check the hosting mail service (' . now() . ')');
     return $sent;
 }
 
-// Sends one plain-text email through the SMTP server set in Settings. Returns true when the server accepts it.
+// Returns true when the SMTP server accepts the complete MIME message.
 function smtp_send(string $to, string $subject, string $body, string $from, array $headers): bool {
     $host = trim((string) setting('smtp_host'));
     $port = (int) (setting('smtp_port', '') ?: 587);
@@ -321,7 +315,13 @@ function smtp_send(string $to, string $subject, string $body, string $from, arra
     $message = '';
     foreach ($headers as $key => $value) $message .= $key . ': ' . $value . "\r\n";
     $message .= "\r\n" . preg_replace('/^\./m', '..', $body) . "\r\n.";
-    $send($message); $resp = $read();
+    // A large HTML message can take several writes on a TLS stream.
+    $message .= "\r\n";
+    for ($offset = 0, $size = strlen($message); $offset < $size; $offset += $written) {
+        $written = @fwrite($sock, substr($message, $offset, 16384));
+        if (!$written) { fclose($sock); return $fail('Connection closed while sending the message.'); }
+    }
+    $resp = $read();
     if (!$ok($resp, [250])) { fclose($sock); return $fail('Message rejected: ' . trim($resp)); }
     $send('QUIT'); $read();
     fclose($sock);
@@ -347,7 +347,7 @@ function notification_email(): string {
     return trim(setting('notify_email')) ?: (string) cfg('mail_from');
 }
 
-function notify(string $subject, string $body, ?string $replyTo = null): bool {
+function notify(string $subject, string|AuthorEmail $body, ?string $replyTo = null): bool {
     return send_mail(notification_email(), $subject, $body, $replyTo);
 }
 
