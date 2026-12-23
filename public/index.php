@@ -3,6 +3,14 @@ require __DIR__ . '/../app/bootstrap.php';
 require __DIR__ . '/../app/layout.php';
 require __DIR__ . '/../app/contact.php';
 $contact = handle_contact_form('./');
+
+// EIN Presswire embeds the public homepage in its release previews and articles.
+// All other pages and form submissions keep bootstrap's SAMEORIGIN restriction.
+if (in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
+    header_remove('X-Frame-Options');
+    header("Content-Security-Policy: frame-ancestors 'self' https://www.einpresswire.com https://einpresswire.com");
+}
+
 $amazonHardcoverUrl = 'https://www.amazon.com/dp/B0HVRH44MD';
 $amazonPaperbackUrl = 'https://www.amazon.com/dp/B0HVTQDSF4';
 layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch the book trailer and explore Life as a Self Employed Spy: A Children\'s War by Colm Benedict, a candid memoir of Northern Ireland and personal turning points.', 'active' => 'index.php']);
@@ -165,8 +173,22 @@ layout_start(['title' => 'Colm Benedict Official Author Site', 'desc' => 'Watch 
           <h3>SEND A MESSAGE</h3>
           <p class="mb-4">I’d love to hear from you.</p>
           <?php render_contact_form($contact); ?>
+          <a id="openContact" class="btn btn-send" href="contact.php#contactForm" target="_blank" rel="noopener" hidden>Open contact form <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
         </div>
       </div>
     </div>
   </section>
+  <script>
+    if (window.self !== window.top) {
+      // Keep session-based forms and protected destinations outside the embed.
+      document.getElementById('contactForm').hidden = true;
+      document.getElementById('openContact').hidden = false;
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('a[href]:not([href^="#"])').forEach(link => {
+          link.target = '_blank';
+          link.relList.add('noopener');
+        });
+      });
+    }
+  </script>
 <?php layout_end(); ?>
